@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>築橋 2.0 · v1.8</title>
+<title>築橋 2.0 · v1.9</title>
 <style>
 :root{--ink:#eee9d7;--dim:#b4c1b0;--gold:#eace8d;--green:#b9e2b7;--line:#ffffff20;--panel:#182922;--bg:#101d19;--serif:"Noto Serif TC","Songti TC","PMingLiU",serif;--sans:"Microsoft JhengHei","PingFang TC",system-ui,sans-serif}
 *{box-sizing:border-box} [hidden]{display:none!important}
@@ -46,13 +46,15 @@ dialog{width:min(460px,calc(100% - 24px));max-height:85vh;overflow:auto;backgrou
 @media(max-width:570px){.login{grid-template-columns:1fr}.intro{min-height:248px}.intro-text{bottom:18px}.login-card{border-left:0;border-top:1px solid var(--line)}.stage{aspect-ratio:1.32}.side{gap:8px}.panel{padding:10px}.map-head h2{font-size:1.36rem}.map-head .row{gap:4px}.compact button{font-size:.78rem;padding:.4rem .52rem}.pin{padding:.26rem .37rem}.peer{align-items:start}.peer button{flex-shrink:0}.brand h1{font-size:1.32rem}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 #privateCareBody{box-sizing:border-box;width:100%;margin:6px 0 10px;resize:vertical}
+.reviewBody{overflow-wrap:anywhere}#reviewDialog .classBlock button{margin:4px 8px 4px 0}#reviewDialog .classBlock{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
 .private-care-body{white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="crest" aria-hidden="true">橋</span><h1>築橋 <small>2.0 · v1.8</small></h1></div>
-  <div id="topActions" class="row compact" hidden><span id="modeLabel" class="muted"></span><button id="careButton">需要關心</button><button id="classEvents">情境事件</button><button id="exit" class="quiet">回到入口</button></div>
+  <div class="brand"><span class="crest" aria-hidden="true">橋</span><h1>築橋 <small>2.0 · v1.9</small></h1></div>
+  <div id="topActions" class="row compact" hidden><span id="modeLabel" class="muted"></span><button hidden id="exitQueue">退出等候</button><button hidden id="fastHall">集會所</button><button id="reviewsButton">審核</button><button id="careButton">需要關心</button><button id="classEvents">情境事件</button><button id="exit" class="quiet">回到入口</button></div>
+<dialog id="reviewDialog"><form method="dialog"><button class="close">關閉</button></form><h2>留言與關心審核</h2><section id="reviewList"></section></dialog>
 </header>
 <main class="body">
   <section id="loginScreen" class="login" aria-label="遊戲入口">
@@ -100,8 +102,8 @@ dialog{width:min(460px,calc(100% - 24px));max-height:85vh;overflow:auto;backgrou
     <aside class="side stack" aria-label="角色資料">
       <section class="panel">
         <div class="row between"><h2 id="playerName"></h2><small id="playerRole" class="gold"></small></div>
-        <div class="separator"><div class="row between"><b>體力</b><span id="energyText" class="count"></span></div><progress id="energyBar" max="100" value="100" aria-label="體力"></progress><small>每 30 秒恢復 1 點</small></div>
-        <div class="separator"><h3>背包</h3><div class="item"><div>孟宗竹<small>一級木材</small></div><b id="bambooCount">0</b></div><div class="item"><div>樅木<small>二級木材</small></div><b id="firCount">0</b></div><div class="item"><div>黃月木<small>三級木材</small></div><b id="moonCount">0</b></div></div>
+        <div class="separator"><div class="row between"><b>體力</b><span id="energyText" class="count"></span></div><progress id="energyBar" max="100" value="100" aria-label="體力"></progress><small id="rate">每 30 秒恢復 1 點</small></div>
+        <div class="separator"><h3>背包</h3><div class="item"><div>孟宗竹<small>一級木材</small></div><b id="bambooCount">0</b></div><div class="item"><div>樅木<small>二級木材</small></div><b id="firCount">0</b></div><div class="item"><div>黃月木<small>三級木材</small></div><b id="moonCount">0</b></div><div class="item"><div>鐵杉<small>四級木材</small></div><b id="ironCount">0</b></div></div>
         <small id="harvestTimer" class="green count"></small>
       </section>
       <section class="panel">
@@ -144,7 +146,7 @@ dialog{width:min(460px,calc(100% - 24px));max-height:85vh;overflow:auto;backgrou
 "use strict";
 const TIME = { stamina: 30_000, greeting: 1_200_000, partner: 90_000, online: 45_000, speech: 10_000, bubble: 7_500 };
 const VIEW = { width:920, height:560 };
-const WORLD_SIZE = { width:1840, height:1120 };
+const WORLD_SIZE = { width:2320, height:1120 };
 const LOCAL_RANGE = 180;
 const LEGACY_OFFSET = { x:440, y:250 };
 const TAIPEI = new Intl.DateTimeFormat("zh-TW", {
@@ -166,21 +168,27 @@ function warehouseMessageLength(message) {
 }
 const ZONES = {
   plaza: { name:"集會廣場", description:"從廣場出發，探訪集會所、史料館、商店和東側市場。", spawn:[900,690] },
-  forest: { name:"霧語森林", description:"孟宗竹可單人採集。樅木必須由兩位不同玩家在同一個採集點合作。", spawn:[897,725] },
-  lodging:{name:"民宿區",description:"每間民宿需要四人入住，四人到齊後每秒恢復 1 點體力。",spawn:[910,785]},
-  warehouse: { name:"建材倉庫", description:"把採集到的孟宗竹或樅木送進木倉，為大家累積造橋的材料。", spawn:[930,756] }
+  forest: { name:"霧語森林", description:"孟宗竹可單人採集。樅木需 2 人，鐵杉需 3 人在同一處合作。教師可單採。", spawn:[897,725] },
+  lodging:{name:"民宿區",description:"每間民宿需要四人入住，可隨時退出等候。四人到齊各恢復 50 點，冷卻 10 秒。",spawn:[910,785]},
+  warehouse: { name:"建材倉庫", description:"把採集到的四種木材送進木倉，為小橋、商店和市場累積建材。", spawn:[930,756] }
 };
 const MATERIALS = {
   bamboo:{ name:"孟宗竹", level:1, cost:6, cooldown:5_000, slot:"b", points:1 },
   fir:{ name:"樅木", level:2, cost:12, cooldown:30_000, slot:"f", points:10 },
-  moon:{ name:"黃月木", level:3, cost:8, cooldown:10_000, slot:"m", points:2 }
+  moon:{ name:"黃月木", level:3, cost:8, cooldown:10_000, slot:"m", points:2 },
+  iron:{name:"鐵杉",level:4,cost:20,cooldown:60000,slot:"i",points:20}
 };
 const NODES = [
   { id:"bamboo-west", kind:"bamboo", x:643, y:553, label:"孟宗竹 · 西側" },
   { id:"bamboo-east", kind:"bamboo", x:1142, y:659, label:"孟宗竹 · 東側" },
   { id:"fir-north", kind:"fir", x:1066, y:490, label:"樅木 · 北側" },
   { id:"fir-south", kind:"fir", x:755, y:672, label:"樅木 · 南側" },
-  { id:"moon-east", kind:"moon", x:1655, y:780, label:"黃月木 · 河對岸" }
+  { id:"moon-east", kind:"moon", x:1655, y:780, label:"黃月木 · 河對岸" },
+  {id:"moon-north",kind:"moon",x:1740,y:420,label:"黃月木 · 北坡"},
+  {id:"moon-south",kind:"moon",x:1930,y:960,label:"黃月木 · 南坡"},
+  {id:"iron-north",kind:"iron",x:2110,y:380,label:"鐵杉 · 北坡"},
+  {id:"iron-mid",kind:"iron",x:1910,y:620,label:"鐵杉 · 林心"},
+  {id:"iron-east",kind:"iron",x:2180,y:815,label:"鐵杉 · 東坡"}
 ];
 const PLACES = {
   hall:{ x:762, y:536 }, shop:{ x:1088, y:594 }, market:{ x:1472, y:665 }, museum:{x:1130,y:817},
@@ -252,7 +260,7 @@ function writeWorld(key, value) {
 function makeActor(profile, now) {
   const [x,y] = ZONES.plaza.spawn;
   return { ...profile, zone:"plaza", x, y, spot:"", stamina:100, energyAt:now,
-    inventory:{ bamboo:0, fir:0, moon:0 }, coins:0, donationPoints:0, lastGreetByRecipient:{}, lastSeen:0, acknowledged:null,
+    inventory:{ bamboo:0, fir:0, iron:0,moon:0 }, coins:0, donationPoints:0, lastGreetByRecipient:{}, lastSeen:0, acknowledged:null,
     hall:false, greetings:[], harvestAt:0, lastSpoke:null, speech:null };
 }
 function makeWorld() {
@@ -260,13 +268,13 @@ function makeWorld() {
     openRegions:{plaza:true,forest:true,warehouse:true}, warehouse:makeWarehouse(), classroom:classroomState(),care:newCare(),construction:{bridge:false,shop:false},cabins:{} };
 }
 function makeWarehouse() {
-  return { stock:{bamboo:0,fir:0,moon:0}, contributions:[], projects:{bridge:{unlocked:false,requirements:null}} };
+  return { stock:{bamboo:0,fir:0,iron:0,moon:0}, contributions:[], projects:{bridge:{unlocked:false,requirements:null}} };
 }
 function bridgeBuilt(state) {
   return state.construction?.bridge===true;
 }
 function bridgeProgress(state) {
-  if (bridgeBuilt(state)) return "小橋已完工｜走過小橋即可採集黃月木。";
+  if (bridgeBuilt(state)) return "小橋已完工｜走過小橋即可採集黃月木和鐵杉。";
   const {stock}=state.warehouse;
   if(funded(stock,BRIDGE_COST))return "小橋材料已達標，等教師興建。";
   return `小橋工程｜孟宗竹 ${Math.min(stock.bamboo,BRIDGE_COST.bamboo)} / 1000、樅木 ${Math.min(stock.fir,BRIDGE_COST.fir)} / 100`;
@@ -275,6 +283,7 @@ function upgradeWorld(state) {
   state.classroom ??= classroomState();
   state.construction ??= {bridge:false,shop:false};
   state.cabins ??= {};
+  for(const [id,r] of Object.entries(state.cabins))if(!r.expires||r.expires<=gameNow())delete state.cabins[id];
   state.care ??= newCare();
   state.classroom.museumOpen ??= true;
   state.classroom.receipts ??= {};
@@ -283,10 +292,12 @@ function upgradeWorld(state) {
   for (const zone of Object.keys(ZONES)) state.openRegions[zone] ??= true;
   state.warehouse ??= makeWarehouse();
   state.warehouse.stock.moon ??= 0;
+  state.warehouse.stock.iron??=0; state.reviews??={};
   const actors = Object.values(state.actors);
   for(const actor of actors) {
     actor.inventory.moon ??= 0;
-    actor.donationPoints ??= 0;
+    actor.inventory.iron??=0;
+    if(actor.role==="teacher")actor.harvestAt=0; actor.donationPoints ??= 0;
     actor.coins ??= 0;
   }
   if (state.mapVersion !== 2) {
@@ -313,21 +324,24 @@ function upgradeWorld(state) {
   }
   return state;
 }
+const cap=a=>a.maxStamina??100, rate=a=>a.role==="teacher"?1000:TIME.stamina;
+const teamSize=(a,k)=>a.role==="teacher"?1:k==="iron"?3:k==="fir"?2:1;
+const locked=(s,a=me())=>isGathering(s)&&a?.role!=="teacher";
 function refill(actor, now) {
-  if (actor.stamina >= 100) { actor.energyAt = now; return; }
-  const regained = Math.max(0, Math.floor((now - actor.energyAt) / TIME.stamina));
-  actor.stamina = Math.min(100, actor.stamina + regained);
-  actor.energyAt = actor.stamina === 100 ? now : actor.energyAt + regained * TIME.stamina;
+  if (actor.stamina >= cap(actor)) { actor.energyAt = now; return; }
+  const regained = Math.max(0, Math.floor((now - actor.energyAt) / rate(actor)));
+  actor.stamina = Math.min(cap(actor), actor.stamina + regained);
+  actor.energyAt = actor.stamina === cap(actor) ? now : actor.energyAt + regained * rate(actor);
 }
 function openActor(state, actor) {
   for (const resource of Object.values(state.resources)) {
-    if (resource.request?.id === actor.id) delete resource.request;
+    if(resource.request?.ids?.includes(actor.id)||resource.request?.id===actor.id)delete resource.request;
   }
   actor.spot = "";
   actor.hall = false;
 }
 function place(state, actor, zone, x, y, spot = "") {
-  if(isGathering(state)&&spot!=="hall")throw gameError("集會進行中，請等教師解散。");
+  if(locked(state,actor)&&spot!=="hall")throw gameError("集會進行中，請等教師解散。");
   if (zone !== actor.zone || actor.spot !== spot || actor.x !== x || actor.y !== y) openActor(state, actor);
   Object.assign(actor, {zone,x,y,spot,hall:spot === "hall"});
 }
@@ -384,36 +398,51 @@ function greet(state, actor, targetId, now, test) {
 function collect(state, actor, resource, now, test) {
   const material = MATERIALS[resource.kind];
   if (actor.zone !== "forest" || actor.spot !== resource.id) return "請先到採集點。";
-  if (resource.kind==="moon" && (!bridgeBuilt(state) || actor.x<CROSSING.right)) return "請等小橋完工後，再走到河對岸。";
-  if (actor.harvestAt > now) return `你的採集冷卻還有 ${duration(actor.harvestAt-now)}。`;
+  if (resource.kind?.match(/^(moon|iron)$/) && (!bridgeBuilt(state) || actor.x<CROSSING.right)) return "請等小橋完工後，再走到河對岸。";
+  if (actor.role!=="teacher" && actor.harvestAt > now) return `你的採集冷卻還有 ${duration(actor.harvestAt-now)}。`;
   const record = state.resources[resource.id] ??= {};
   refill(actor,now);
   if (actor.stamina < material.cost) return `體力不足，需要 ${material.cost} 點。`;
   const participants = [actor];
-  if (resource.kind === "fir") {
-    const request = record.request;
-    const other = request && state.actors[request.id];
-    const waiting = request?.until > now && other &&
-      other.zone === "forest" && other.spot === resource.id && (test || now - other.lastSeen < TIME.online);
-    if (waiting && other.id === actor.id) return "正在等待另一位玩家，這次採集尚未發放樅木。";
-    if (waiting) {
-      refill(other,now);
-      if (other.harvestAt > now || other.stamina < material.cost) return "夥伴尚未準備好，請稍候再加入。";
-      participants.push(other);
+  const need=teamSize(actor,resource.kind);
+  if(need>1){
+    const q=record.request;
+    const ids=q?.until>now?(q.ids??[q.id]).filter(id=>state.actors[id]?.spot===resource.id):[];
+    if(ids.includes(actor.id))return "已在等候中。";
+    for(const id of ids){
+      const p=state.actors[id];refill(p,now);
+      if(p.stamina<material.cost||p.harvestAt>now)return "夥伴尚未準備好。";
+      participants.push(p);
     }
-    if (participants.length === 1) {
-      record.request = { id:actor.id, until:now + TIME.partner };
-      return "已送出合作邀請，尚未取得樅木。請等另一位玩家到這棵樅木加入。";
+    if(participants.length<need){
+      record.request={ids:[...ids,actor.id],until:ids.length?q.until:now+TIME.partner};
+      return "等候合作中，尚未扣除體力。";
     }
   }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   for (const participant of participants) {
     participant.stamina -= material.cost;
     participant.inventory[resource.kind] += 1;
-    participant.harvestAt = now + material.cooldown;
+    participant.harvestAt = need===1&&actor.role==="teacher"?0:now+material.cooldown;
   }
-  if (participants.length === 2) delete record.request;
-  return participants.length === 2 ? "合作採集完成！兩人各拿到 1 份樅木。" :
-    `採集完成，${material.name} × 1 已放入背包。`;
+  if(need>1)delete record.request;
+  return (need>1?"合作完成，每人獲得":"採集完成，")+material.name+" × 1。";
+
+
 }
 function depositWood(state,actor,material,quantity,message,now) {
   if (!state.openRegions.warehouse || actor.zone !== "warehouse" || actor.spot !== "lumber") {
@@ -433,16 +462,19 @@ function depositWood(state,actor,material,quantity,message,now) {
   const next = stock[material]+quantity;
   if (!Number.isSafeInteger(next)) return "木倉已達庫存上限。";
   const entry = { id:crypto.randomUUID(), actorId:actor.id, actorName:actor.name, material, quantity,
-    message:message.trim(), at:now };
+    message:"",at:now};
+  if(spending)(state.reviews??={})[entry.id]={uid:actor.id,kind:"message",body:message.trim(),status:"pending",at:now};
   actor.inventory[material] -= quantity;
   actor.donationPoints=available-spending;
   stock[material] = next;
   contributions.unshift(entry);
-  return `已投入${MATERIALS[material].name} × ${quantity}，獲得 ${earned} 分。${spending?" 已扣 300 分刊登留言。":""}`;
+  return `已投入${MATERIALS[material].name} × ${quantity}，獲得 ${earned} 分。${spending?" 已預扣 300 分，等待老師審核。":""}`;
 }
 function announce(state, actor, reason, now) {
   if (actor.role !== "teacher" || !actor.hall) return "只有在集會所內的教師可以召集。";
   state.call = { id:crypto.randomUUID(), by:actor.name, reason, at:now, active:true };
+  for(const p of Object.values(state.actors))if(p.role==="student")enterHall(state,p);
+  state.cabins={};state.resources={};
   actor.acknowledged = state.call.id;
   return "已向所有角色發出集合通知。";
 }
@@ -475,11 +507,12 @@ async function sync(run, current = session) {
     for (const player of Object.values(next.actors)) {
       if (player.speech && player.speech.until <= now) player.speech = null;
     }
-    const room=next.cabins[ownCabin(next,actor.id)];
-    if(room?.started){
-      const from=Math.max(actor.energyAt,room.started), delta=Math.max(0,Math.floor((now-from)/1000));
-      if(delta){actor.stamina=Math.min(100,actor.stamina+delta);actor.energyAt=from+delta*1000;}
-    }else refill(actor,now);
+    refill(actor,now);
+    if(locked(next,actor))enterHall(next,actor);
+
+
+
+
     actor.lastSeen = now;
     const result = run(next,actor,now);
     writeWorld(current.key,next);
@@ -522,6 +555,7 @@ function notifyChanges(previous, next) {
     toast(`${actor.greetings[0].name}向你打了招呼！`);
   }
   if (actor.inventory.fir > old.inventory.fir) toast("合作採集完成，樅木 × 1 已放入背包。");
+  if(actor.inventory.iron>old.inventory.iron)toast("合作取得鐵杉 × 1。");
 }
 window.addEventListener("storage", event => {
   if (event.key !== session?.key) return;
@@ -537,6 +571,7 @@ window.addEventListener("storage", event => {
 async function enter(profile,test,cloud=null) {
   if (inFlight) return;
   closeLocation();
+  EL("reviewDialog").close();
   EL("classDialog").close();
   EL("careDialog").close();
   forcedClassroom=false;
@@ -627,6 +662,7 @@ EL("loginForm").addEventListener("submit", async event => {
 async function leaveGame(reason="") {
   if(session&&!reason)await departCabinIfNeeded("");
   closeLocation();
+  EL("reviewDialog").close();EL("reviewList").replaceChildren();delete EL("reviewList").dataset.signature;
   EL("classDialog").close();
   EL("careDialog").close();
   forcedClassroom=false;
@@ -675,10 +711,12 @@ function paintList(id, signature, items) {
 }
 function pendingPartner(resource, actor, now) {
   const request = world.resources[resource.id]?.request;
-  const other = request && world.actors[request.id];
-  if (!other || request.until <= now || other.zone !== "forest" || other.spot !== resource.id ||
-    (!session.test && now - other.lastSeen >= TIME.online)) return null;
-  return { name:other.name, own:other.id === actor.id, until:request.until };
+  if(!request||request.until<=now)return null;
+  const ids=request.ids??[request.id];
+  return {name:ids.map(id=>world.actors[id]?.name??cloudName(id)).join("、"),own:ids.includes(actor.id),until:request.until,count:ids.length};
+
+
+
 }
 function render() {
   const actor = me();
@@ -686,6 +724,12 @@ function render() {
   forceAssembly();
   refreshClassroom();
   refreshCare();
+  refreshReviews();
+  EL("exitQueue").hidden=!ownCabin(world,actor.id);
+  EL("fastHall").hidden=actor.role!=="teacher";
+  text("fastHall",isGathering(world)?"集會所 · 已鎖定":"集會所");
+  EL("closeDialog").hidden=locked(world);
+  if(actionPanel==="market")paintList("dialogContent",JSON.stringify(["market",world.construction,world.warehouse.stock]),()=>world.construction.shop?renderProjects():[node("p","商店完工後，市場才會開始裝修。")]);
   refreshProjects();
   if(actionPanel==="shop")renderShop();
   if(CABINS.includes(actionPanel))renderCabin(actionPanel);
@@ -696,7 +740,7 @@ function render() {
     const active = actor.zone === control.dataset.zone;
     control.classList.toggle("active", active);
     control.setAttribute("aria-pressed", String(active));
-    control.disabled = !world.openRegions[control.dataset.zone];
+    control.disabled = locked(world)||!world.openRegions[control.dataset.zone];
   }
   EL("testBar").querySelectorAll("button").forEach(control => {
     const active = actor.id === control.dataset.start;
@@ -707,9 +751,13 @@ function render() {
   text("mapDescription",actor.zone==="forest" ? ZONES.forest.description+" "+bridgeProgress(world) : ZONES[actor.zone].description);
   text("playerName", actor.name);
   text("playerRole", actor.role === "teacher" ? "教師角色" : "學生角色");
-  const resting=world.cabins[ownCabin(world,actor.id)]?.started;
-  const stamina=session.cloud?session.cloud.projectRest(now):Math.min(100,actor.stamina+(resting?Math.max(0,Math.floor((now-Math.max(resting,actor.energyAt))/1000)):0));
-  text("energyText", stamina + " / 100");
+  const stamina=actor.stamina;
+  EL("energyBar").max=cap(actor);
+  text("energyText",stamina+" / "+cap(actor));
+  text("rate","每 "+rate(actor)/1000+" 秒恢復 1 點");
+  text("ironCount",actor.inventory.iron);
+
+
   EL("energyBar").value = stamina;
   text("bambooCount", actor.inventory.bamboo);
   text("firCount", actor.inventory.fir);
@@ -752,7 +800,7 @@ function render() {
   if (showCall) paintList("callBanner", meeting.id, () => {
     const title = node("div","","row between");
     title.append(node("h3",`${meeting.by}召集大家到集會所`),node("small",TAIPEI.format(meeting.at)));
-    return [title,node("p",meeting.reason+"｜等教師解散後才能離開。"),button("查看集會所", () => openPlace("hall"), "primary")];
+    return [title,node("p",meeting.reason+(actor.role==="teacher"?"｜學生已鎖定，您可自由進出。":"｜等教師解散後才能離開。")),button("查看集會所", () => openPlace("hall"), "primary")];
   });
   if (drawnZone !== actor.zone) {
     drawnZone = actor.zone;
@@ -790,7 +838,7 @@ function closeLocation() {
 function renderResource(resource) {
   const material = MATERIALS[resource.kind];
   const container = EL("dialogContent");
-  const detail = node("p",`第 ${material.level} 級木材 · 每人消耗 ${material.cost} 點體力 · 角色採集冷卻 ${material.cooldown/1000} 秒`,"muted");
+  const detail = node("p",`第 ${material.level} 級木材 · 每人消耗 ${material.cost} 點體力 · ${me().role==="teacher"?"教師單人採集，免冷卻":teamSize(me(),resource.kind)+" 人採集，冷卻 "+material.cooldown/1000+" 秒"}`,"muted");
   const status = node("p","","green");
   status.id = "resourceStatus";
   status.setAttribute("role","status");
@@ -799,7 +847,7 @@ function renderResource(resource) {
   collectButton.id = "collectButton";
   const cancel = button("取消合作邀請", () => act((state,actor) => {
     const record = state.resources[resource.id];
-    if (record?.request?.id !== actor.id) return;
+    if(!record?.request?.ids?.includes(actor.id))return;
     delete record.request;
     return "已取消合作邀請。";
   },true,cloud=>cloud.cancel(resource)), "quiet");
@@ -823,19 +871,21 @@ function updateLocation() {
   const now = gameNow();
   const waiting = pendingPartner(resource,actor,now);
   const readyIn = Math.max(0,actor.harvestAt-now);
-  const pairing = resource.kind === "fir";
+  const need=teamSize(actor,resource.kind), pairing=need>1;
   const enough = actor.stamina >= MATERIALS[resource.kind].cost;
   let label = "採集";
   let status = "可以採集。";
   if (pairing) {
     label = waiting ? "加入合作" : "邀請合作";
-    status = waiting ? `${waiting.name}在此等候另一位玩家（${duration(waiting.until-now)}）。` :
-      "二級樅木必須兩人合作。發出邀請後，請留在原地等待另一位玩家加入。";
-    if (waiting?.own) {
-      label = "等待夥伴加入";
-      status = `邀請已送出，這次尚未發放樅木。請等另一位玩家加入（${duration(waiting.until-now)}）。`;
-    }
+    status=waiting?waiting.name+" 等候中（"+waiting.count+"／"+need+"），剩 "+duration(waiting.until-now):"請留在原地，湊齊 "+need+" 人各得 1 份。";
+    if(waiting?.own) label="等待夥伴加入";
+
+
+
+
+
   }
+  if(me().role==="teacher"&&waiting)status="教師可直接採集，學生的等候不受影響。";
   if (!enough) status = "體力不足，等恢復後再採集。";
   if (readyIn > 0) status = `你的採集冷卻還有 ${duration(readyIn)}。`;
   text("resourceStatus", status);
@@ -861,7 +911,7 @@ function renderHall(actor) {
     input.placeholder = "例如：上課，請到集會所集合";
     input.maxLength = 80;
     label.append(input);
-    const submit = node("button","呼喚所有人集合","primary");
+    const submit = node("button","召回全班並鎖定","primary");
     form.append(label,submit);
     form.onsubmit = event => {
       event.preventDefault();
@@ -875,7 +925,7 @@ function renderHall(actor) {
   }
   const exitRow = node("div","","separator");
   exitRow.append(button("離開集會所",async () => {
-    if(isGathering(world)){toast("教師解散後才能離開。");return;}
+    if(locked(world)){toast("教師解散後才能離開。");return;}
     closeLocation();
     await moveTo(PLACES.hall.x,PLACES.hall.y+24);
     EL("worldMap").focus({preventScroll:true});
@@ -924,7 +974,7 @@ function renderWarehouse() {
   actions.append(submit,maxButton,available);
   const pointInfo=node("p","","gold");
   pointInfo.id="warehousePointInfo";
-  const messageLabel = node("label","留言（選填，花費 300 分，最多 20 字）");
+  const messageLabel = node("label","留言（選填，預扣 300 分，教師核准才公開，退回會退分，最多 20 字）");
   const messageInput = document.createElement("input");
   Object.assign(messageInput,{name:"message",type:"text",placeholder:"留一句話給以後來木倉的人",autocomplete:"off"});
   messageInput.setAttribute("aria-describedby","warehouseMessageCount");
@@ -1009,7 +1059,7 @@ function updateWarehouse() {
     actor.spot !== "lumber" || !validAmount || tooLong || shortOfPoints;
   EL("warehouseEmpty").hidden = !!contributions.length;
   EL("warehouseLedger").hidden = !contributions.length;
-  paintList("warehouseRows",contributions[0]?.id ?? "",() => contributions.map(entry => {
+  paintList("warehouseRows",JSON.stringify(contributions.map(e=>[e.id,e.message])),() => contributions.map(entry => {
     const row = document.createElement("tr");
     row.append(node("td",WAREHOUSE_TIME.format(entry.at)),node("td",entry.actorName),
       node("td",MATERIALS[entry.material].name),node("td",entry.quantity),node("td",entry.message || "—"));
@@ -1018,12 +1068,12 @@ function updateWarehouse() {
 }
 async function openPlace(id) {
   if (!session || inFlight) return;
-  if(isGathering(world)&&id!=="hall"){toast("集會進行中，請等教師解散。");return;}
+  if(locked(world)&&id!=="hall"){toast("集會進行中，請等教師解散。");return;}
   if(await departCabinIfNeeded(id)===false)return;
   walk = null;
   const active = session;
   const resource = NODES.find(spot => spot.id === id);
-  if(resource?.kind==="moon" && (!bridgeBuilt(world)||me().zone!=="forest"||me().x<CROSSING.right)){
+  if(resource?.kind?.match(/^(moon|iron)$/) && (!bridgeBuilt(world)||me().zone!=="forest"||me().x<CROSSING.right)){
     toast("請等小橋完工後，再走到河對岸。");
     return;
   }
@@ -1042,7 +1092,7 @@ async function openPlace(id) {
         place(state,actor,"warehouse",placeAt.x,placeAt.y,id);
       }
     } else place(state,actor,resource ? "forest" : CABINS.includes(id)?"lodging":"plaza",placeAt.x,placeAt.y,id);
-  }) || active !== session) return;
+  }) || active !== session || (locked(world)&&id!=="hall")) return;
   if (id === "lumber" && me().spot !== "lumber") return;
   actionPanel = id;
   delete EL("dialogContent").dataset.signature;
@@ -1051,13 +1101,16 @@ async function openPlace(id) {
   if (id === "hall") renderHall(me());
   if (id === "shop") renderShop();
   if(CABINS.includes(id))renderCabin(id);
-  if (id === "market") EL("dialogContent").replaceChildren(node("p","市場已開放參觀，之後會在這裡販賣商品。","muted"));
+  if(id==="market")EL("dialogContent").replaceChildren(...(world.construction.shop?renderProjects():[node("p","商店完工後，市場才會開始裝修。")]));
   if (id === "lumber") renderWarehouse();
   if (id === "museum") renderMuseum();
   const dialog = EL("locationDialog");
   if (!dialog.open) dialog.showModal();
 }
-EL("closeDialog").onclick = closeLocation;
+EL("closeDialog").onclick=()=>{if(!locked(world))closeLocation();};
+EL("locationDialog").addEventListener("cancel",e=>{if(locked(world))e.preventDefault();});
+EL("exitQueue").onclick=()=>{const id=ownCabin(world,me().id);if(id)changeCabin(id,true);};
+EL("fastHall").onclick=()=>{if(me()?.role==="teacher")openPlace("hall");};
 EL("locationDialog").addEventListener("close", () => {
   if (!EL("locationDialog").open) actionPanel = "";
 });
@@ -1067,11 +1120,11 @@ document.querySelectorAll("[data-zone]").forEach(control => control.onclick = ()
 const board = EL("worldMap");
 const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
 const walkBounds = (x,y) => ({
-  x:clamp(Math.round(x),28,WORLD_SIZE.width-28),
+  x:clamp(Math.round(x),28,(me()?.zone==="forest"?WORLD_SIZE.width:1840)-28),
   y:clamp(Math.round(y),151,WORLD_SIZE.height-25)
 });
 function moveTo(x,y) {
-  if(isGathering(world)||ownCabin(world,me()?.id))return Promise.resolve(false);
+  if(locked(world)||ownCabin(world,me()?.id))return Promise.resolve(false);
   const target = walkBounds(x,y);
   return act((state,actor) => {
     if(actor.zone==="forest" && !riverPassable(actor,target,bridgeBuilt(state))) return bridgeProgress(state);
@@ -1088,7 +1141,8 @@ function riverPassable(from,to,built) {
   return Math.abs(meet(left)-y)<=halfWidth && Math.abs(meet(right)-y)<=halfWidth;
 }
 function approachPlace(spot) {
-  if(spot.kind==="moon" && !bridgeBuilt(world)){toast(bridgeProgress(world));return;}
+  if(ownCabin(world,me().id)===spot.id){openPlace(spot.id);return;}
+  if(spot.kind?.match(/^(moon|iron)$/) && !bridgeBuilt(world)){toast(bridgeProgress(world));return;}
   if(spot.id==="river-bridge") {
     beginWalk(spot.x,spot.y,()=>toast(bridgeProgress(world)),spot.label);
     return;
@@ -1099,7 +1153,7 @@ function approachPlace(spot) {
 }
 function beginWalk(x,y,arrive,label) {
   const actor = me();
-  if (!actor || pendingDilemmas(world,actor).length || isGathering(world) || ownCabin(world,actor.id)) return;
+  if (!actor || pendingDilemmas(world,actor).length || locked(world) || ownCabin(world,actor.id)) return;
   const target = walkBounds(x,y);
   const start = walk?.visual ?? actor;
   const route=[];
@@ -1183,10 +1237,11 @@ document.addEventListener("keydown", event => {
 setInterval(() => {
   if (!session || !me() || inFlight) return;
   const now = gameNow();
-  session.cloud?.claimRest(now); 
-  session.cloud?.auditCabin(now);
-  const restTick=session.test&&world.cabins[ownCabin(world,me().id)]?.started&&me().stamina<100&&now-me().energyAt>=1000;
-  if (restTick || now - presenceTimer >= 12_000 || (me().stamina < 100 && now - me().energyAt >= TIME.stamina)) {
+  session.cloud?.claimRest();
+  if (now - presenceTimer >= 12_000 || (me().stamina < cap(me()) && now - me().energyAt >= rate(me()))) {
+
+
+
     presenceTimer = now;
     act(() => {},true,undefined,true);
   } else render();
@@ -1282,13 +1337,13 @@ function sky(ctx,terrain) {
   grad.addColorStop(.43,terrain ? "#769582" : "#aab58a");
   grad.addColorStop(1,terrain ? "#46684f" : "#73845a");
   ctx.fillStyle = grad;ctx.fillRect(0,0,W,H);
-  path(ctx,terrain?"#809d8a":"#a8b493",[[0,125],[145,69],[260,97],[428,45],[580,98],[762,52],[906,103],[1096,71],[1264,40],[1432,90],[1632,62],[1840,99],[1840,206],[0,206]]);
-  path(ctx,terrain?"#688774":"#8d9b77",[[0,159],[240,110],[384,152],[538,105],[656,141],[838,119],[1010,151],[1228,91],[1372,139],[1510,115],[1692,149],[1840,107],[1840,219],[0,219]]);
+  path(ctx,terrain?"#809d8a":"#a8b493",[[0,125],[145,69],[260,97],[428,45],[580,98],[762,52],[906,103],[1096,71],[1264,40],[1432,90],[1632,62],[W,99],[W,206],[0,206]]);
+  path(ctx,terrain?"#688774":"#8d9b77",[[0,159],[240,110],[384,152],[538,105],[656,141],[838,119],[1010,151],[1228,91],[1372,139],[1510,115],[1692,149],[W,107],[W,219],[0,219]]);
   const ground = ctx.createLinearGradient(0,140,0,H);
   ground.addColorStop(0,terrain?"#547867":"#899965");
   ground.addColorStop(1,terrain?"#355641":"#535c40");
   ctx.fillStyle=ground;ctx.beginPath();ctx.moveTo(0,201);
-  ctx.bezierCurveTo(360,126,720,205,1180,158);ctx.bezierCurveTo(1430,147,1620,192,1840,171);
+  ctx.bezierCurveTo(360,126,720,205,1180,158);ctx.bezierCurveTo(1430,147,1620,192,W,171);
   ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();
 }
 function hallBuilding(ctx) {
@@ -1438,7 +1493,9 @@ function scenery(zone) {
     [[238,837],[300,680],[405,589],[497,535],[643,553],[737,587],[877,568]],
     [[735,737],[755,672]],
     [[1010,664],[1142,659],[1240,710],[1327,790],[CROSSING.left,CROSSING.y]],
-    [[CROSSING.right,CROSSING.y],[1550,828],[1655,780],[1750,855]],
+      [[1494,828],[1550,828],[1655,780],[1910,620],[2110,380]],
+      [[1655,780],[1670,563],[1740,420],[1920,380],[2110,380]],
+      [[1655,780],[1795,920],[1930,960],[2180,815],[1910,620]],
     [[1066,490],[1220,482],[1331,429]],
     [[1240,710],[1306,631],[1328,524],[1331,429]],
     [[683,738],[689,858],[750,930],[880,995],[1017,974],[1136,1009],[1264,1030]]
@@ -1485,7 +1542,10 @@ function scenery(zone) {
     for(const resource of NODES){
       oval(ctx,resource.x,resource.y+3,48,17,"#364a35a0");
       oval(ctx,resource.x,resource.y+2,42,13,"#b9bd8580");
-      if(resource.kind==="fir") firTree(ctx,resource.x,resource.y-3,1.13,.9);
+      if(resource.kind==="iron"){
+        firTree(ctx,resource.x,resource.y-3,1.52,.15);
+        firTree(ctx,resource.x+31,resource.y+4,.84,.36);
+      }else       if(resource.kind==="fir") firTree(ctx,resource.x,resource.y-3,1.13,.9);
       else if(resource.kind==="moon"){
         broadTree(ctx,resource.x,resource.y-3,1.08);
         oval(ctx,resource.x+10,resource.y-75,27,31,"#c9a953");
@@ -1569,7 +1629,7 @@ function paintWorld(actor,peers) {
   const ctx = board.getContext("2d");
   const logical = walk?.current === session && walk.zone === actor.zone ? {...actor,...walk.visual} : actor;
   camera = {
-    x:Math.round(clamp(logical.x - VIEW.width/2,0,W-VIEW.width)),
+    x:Math.round(clamp(logical.x - VIEW.width/2,0,(actor.zone==="forest"?W:1840)-VIEW.width)),
     y:Math.round(clamp(logical.y - VIEW.height/2,0,H-VIEW.height))
   };
   const scene = scenery(actor.zone);
@@ -1736,7 +1796,7 @@ function createCloud(sdk,profile) {
     setClassAccess,sendDilemma,answerDilemma,dilemmaResults,setMuseumAccess,setRecordVisibility,
     applyCare:applyCloudCare,refreshCareDay,careReady:()=>careFeeds.size===(teacher?2:5),
     sendPrivateCare,privateCareInbox:()=>privateInbox,replyPrivateCare:replyPrivateCloud,
-    dismissAssembly,buildProject:buildCloud,sellWood,changeCabin:cabinCloud,claimRest,projectRest,auditCabin
+    dismissAssembly,buildProject:buildCloud,sellWood,changeCabin:cabinCloud,claimRest,review
   };
   const tell = () => {
     if (session === current && me() && !EL("gameScreen").hidden) render();
@@ -1826,22 +1886,29 @@ function createCloud(sdk,profile) {
       const result=planCare(command,uid,cloud.now(),hand.data(),round.data(),stamp());
       if(result.hand)t.set(handRef,result.hand);
       t.set(roundRef,result.round);
+      if(type==="finish")t.set(F.doc(reviews,roundId),{uid,kind:"care",body:command.body.trim(),status:"pending",at:stamp()});
       return result.message;
     });
   }
   const bridgeProject=ref("shared","construction");
   const meetingRef=ref("shared","assembly");
-  const cabins=col("cabins"), stays=col("stays");
-  let restRows=[], restPlayer=null, restBusy=false, restAttempt=0, exitBusy=false; 
-  const absentCabinPeers=new Map();
+  const cabins=col("restRooms"),reviews=col("reviews");
+  let restPlayer=null,restBusy=false,retryAt=0;
+
+
   function listenExpansion(){
     watcher(bridgeProject,s=>{world.construction=s.data()??{bridge:false,shop:false};});
     watcher(cabins,s=>{world.cabins=Object.fromEntries(s.docs.map(d=>{
-      const v=localAt(d);return [d.id,{...v,started:millis(v.started)}];
+      const v=localAt(d);return [d.id,{members:v.members,expires:millis(v.at)+120000}];
     }));});
-    watcher(F.query(stays,F.where("members","array-contains",uid)),s=>{
-      restRows=s.docs.map(d=>({id:d.id,...localAt(d)})).sort((a,b)=>millis(b.started)-millis(a.started));
+    watcher(teacher?reviews:F.query(reviews,F.where("uid","==",uid)),s=>{
+      world.reviews=Object.fromEntries(s.docs.map(d=>[d.id,localAt(d)]));
     });
+
+
+
+
+
   }
   function applyMeeting(s){
     const n=s.data();
@@ -1858,17 +1925,17 @@ function createCloud(sdk,profile) {
       const [projectSnap,stockSnap]=await Promise.all([t.get(bridgeProject),t.get(stockRef)]);
       const project=projectSnap.data()??{bridge:false,shop:false};
       const stock=stockSnap.data();
-      const cost=key==="bridge"?BRIDGE_COST:SHOP_COST;
-      if(!teacher||isGathering(world)||project[key]||(key==="shop"&&!project.bridge)||
+      const cost=key==="bridge"?BRIDGE_COST:key==="market"?MARKET_COST:SHOP_COST;
+      if(!teacher||locked(world)||project[key]||(key==="market"&&!project.shop)||(key==="shop"&&!project.bridge)||
          !stock||Object.entries(cost).some(([id,n])=>(stock[MATERIALS[id].slot]??0)<n))
         throw gameError("工程尚未達標，或已完工。");
       t.set(bridgeProject,{...project,[key]:true});
       t.update(stockRef,Object.fromEntries(Object.entries(cost).map(([id,n])=>[MATERIALS[id].slot,stock[MATERIALS[id].slot]-n])));
-      return key==="bridge"?"小橋已完工。":"商店裝潢已完成。";
+      return key==="bridge"?"小橋已完工。":key==="market"?"市場裝修完成。":"商店裝潢已完成。";
     });
   }
   async function sellWood(n){
-    if(isGathering(world)||!world.construction.shop||!validSale(n,me().inventory.moon))
+    if(locked(world)||!world.construction.shop||!validSale(n,me().inventory.moon))
       throw gameError("黃月木不足，且每次須以 10 個為一組。");
     const op=F.doc(col("operations")), batch=F.writeBatch(db);
     batch.update(own,{m:F.increment(-n),coins:F.increment(n/10),last:op.id});
@@ -1877,65 +1944,114 @@ function createCloud(sdk,profile) {
     return "已收到 "+n/10+" 元。";
   }
   async function cabinCloud(id,leave){
-    if(!CABINS.includes(id)||(!leave&&(isGathering(world)||me().zone!=="lodging")))throw gameError("先到民宿區。");
-    const ref=F.doc(cabins,id);
-    const newStay=F.doc(stays);
+    if(!CABINS.includes(id)||(!leave&&(locked(world)||me().zone!=="lodging")))throw gameError("先到民宿區。");
+    const roomRef=F.doc(cabins,id);
     return tx(async t=>{
       const all=await Promise.all(CABINS.map(c=>t.get(F.doc(cabins,c))));
-      const room=all[CABINS.indexOf(id)].data()??{members:[],stay:"",started:null};
+      const now=cloud.now(),lists=all.map(s=>millis(s.data()?.at)+120000>now?s.data().members:[]);
+      const ids=lists[CABINS.indexOf(id)];
       if(leave){
-        if(!room.members.includes(uid))return;
-        if(room.stay){
-          t.update(F.doc(stays,room.stay),{ended:stamp()});
-          t.set(ref,{members:[],stay:"",started:null});
-        }else t.set(ref,{...room,members:room.members.filter(x=>x!==uid)});
-        return "已退出民宿。";
+        if(ids.includes(uid))t.update(roomRef,{members:ids.filter(x=>x!==uid)});
+        return "已退出等候。";
       }
-      if(room.members.length>=4||all.some(s=>s.data()?.members.includes(uid)))throw gameError("你已加入民宿，或房間已滿。");
-      const members=[...room.members,uid], full=members.length===4;
-      if(full)t.set(newStay,{cabin:id,members,started:stamp(),ended:null});
-      t.set(ref,{members,stay:full?newStay.id:"",started:full?stamp():null});
-      return full?"四人到齊，開始休息。":"已加入等候。";
+      if(lists.some(a=>a.includes(uid)))throw gameError("你已在等候中。");
+      const p=(await t.get(own)).data();
+      if(p.pendingRest||millis(p.restAt)+10000>now)throw gameError("休息冷卻中。");
+      const members=[...ids,uid],full=members.length===4;
+      if(full&&ids.some(id=>world.actors[id]?.zone!=="lodging"||now-world.actors[id].lastSeen>=TIME.online))
+        throw gameError("有夥伴離線，請稍後重試或改到另一間民宿。");
+      t.set(roomRef,{members:full?[]:members,at:ids.length&&!full?all[CABINS.indexOf(id)].data().at:stamp(),group:full?members:[]});
+      if(full)for(const who of members)t.update(ref("players",who),{restAt:stamp(),pendingRest:true,restRoom:id});
+      return full?"四人到齊！每人恢復 50 點，最多補到上限。":"已加入等候。";
     });
   }
-  function auditCabin(now){
-    const actor=me(), id=actor&&ownCabin(world,uid), room=id&&world.cabins[id];
-    if(!room?.started||!connected){absentCabinPeers.clear();return;}
-    for(const member of room.members){
-      if(member===uid)continue;
-      const peer=world.actors[member];
-      if(peer&&now-peer.lastSeen<TIME.online){absentCabinPeers.delete(member);continue;}
-      if(!absentCabinPeers.has(member))absentCabinPeers.set(member,now);
-      if(!exitBusy&&now-absentCabinPeers.get(member)>=15000){
-        exitBusy=true;
-        cabinCloud(id,true).then(()=>toast("有夥伴斷線，全組已退出民宿。")).catch(err).finally(()=>{exitBusy=false;});
-        return;
-      }
-    }
-  }
-  function restCredit(now,row,p){
-    return Math.min(100-p.st,Math.max(0,Math.floor((Math.min(now,row.ended?millis(row.ended):now)-Math.max(millis(p.energyAt),millis(row.started)))/1000)));
-  }
-  function projectRest(now){
-    const row=restRows.find(r=>restPlayer&&restCredit(now,r,restPlayer)>0);
-    if(!row||!restPlayer)return me().stamina;
-    return Math.max(me().stamina,restPlayer.st+restCredit(now,row,restPlayer));
-  }
-  async function claimRest(now,force=false){
-    if(restBusy||!restPlayer||!force&&now-restAttempt<4000)return;
-    const row=restRows.find(r=>restCredit(now-300,r,restPlayer)>0);
-    if(!row)return;
-    restBusy=true;restAttempt=now;
+  async function claimRest(){
+    if(!restPlayer?.pendingRest||restBusy||cloud.now()<retryAt)return;
+    restBusy=true;retryAt=cloud.now()+1500;
     try{
       await tx(async t=>{
-        const [p,s]=await Promise.all([t.get(own),t.get(F.doc(stays,row.id))]);
-        if(!s.exists()||!s.data().members.includes(uid))return;
-        const data=p.data(), delta=restCredit(cloud.now()-300,s.data(),data);
-        if(delta>0)t.update(own,{st:data.st+delta,energyAt:stamp(),restStay:row.id});
+        const p=(await t.get(own)).data();
+        if(p.pendingRest)t.update(own,{st:Math.min(p.maxStamina??100,playerEnergy(p)+50),energyAt:stamp(),pendingRest:false});
       });
-    }catch(error){if(error.code!=="permission-denied")err();}
-    finally{restBusy=false;}
+      if(current===session)toast("四人到齊，已恢復 50 點體力，最多補到上限。");
+    }catch(e){err();}finally{restBusy=false;}
   }
+  async function review(id,approved){
+    if(!teacher)throw gameError("僅限教師。");
+    return tx(async t=>{
+      const r=F.doc(reviews,id),v=(await t.get(r)).data();
+      if(v.status!=="pending")throw gameError("已審核。");
+      if(v.kind==="care"&&approved){
+        const p=ref("players",v.uid),old=(await t.get(p)).data();
+        t.update(p,{maxStamina:(old.maxStamina??100)+1,reward:id});
+      }
+      if(v.kind==="message"){
+        if(approved)t.update(ref("operations",id),{message:v.body});
+        else t.update(ref("players",v.uid),{points:F.increment(300),refund:id});
+      }
+      t.update(r,{status:approved?"approved":"rejected",checked:stamp()});
+      return "已完成審核。";
+    });
+  }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   async function start(active) {
     current = active;
     const access=await F.getDocFromServer(accessRef);
@@ -2029,7 +2145,7 @@ function createCloud(sdk,profile) {
       Object.assign(world.warehouse.projects,data.projects);
     });
     watcher(ref("shared","stock"),s => {
-      if (s.exists()) Object.assign(world.warehouse.stock,{bamboo:s.data().b,fir:s.data().f,moon:s.data().m??0});
+      if (s.exists()) Object.assign(world.warehouse.stock,{bamboo:s.data().b,fir:s.data().f,iron:s.data().i??0,moon:s.data().m??0});
     });
     watcher(F.query(col("operations"),F.where("type","==","deposit")),s=>{
       world.warehouse.contributions = s.docs.map(d=>{
@@ -2041,7 +2157,7 @@ function createCloud(sdk,profile) {
     watcher(col("waiting"),s=>{
       world.resources = Object.fromEntries(s.docs.map(d=>{
         const i=localAt(d);
-        return [d.id,{request:{id:i.uid,until:millis(i.at)+TIME.partner}}];
+        return [d.id,{request:{ids:[i.uid,i.second].filter(Boolean),until:millis(i.at)+TIME.partner}}];
       }));
     });
     watcher(meetingRef,applyMeeting);
@@ -2109,13 +2225,16 @@ function createCloud(sdk,profile) {
     const actor = me();
     if (!actor || !data) return;
     const fir = actor.inventory.fir;
-    actor.inventory = {bamboo:data.b,fir:data.f,moon:data.m??0};
+    actor.inventory = {bamboo:data.b,fir:data.f,iron:data.i??0,moon:data.m??0};
     actor.donationPoints=data.points??0;
     actor.coins=data.coins??0;
+    actor.maxStamina=data.maxStamina??100;
+    actor.restUntil=millis(data.restAt)+10000;
+    if(restPlayer&&data.i>(restPlayer.i??0))toast("鐵杉 × 1 已放入背包。");
     restPlayer=data;
     actor.stamina = data.st;
     actor.energyAt = millis(data.energyAt);
-    actor.harvestAt = harvestReadyAt(data);
+    actor.harvestAt = teacher?0:harvestReadyAt(data);
     refill(actor,cloud.now());
     if (data.f > fir && fir > 0) toast("樅木已放入背包。");
   }
@@ -2135,10 +2254,10 @@ function createCloud(sdk,profile) {
     actor.lastSeen=cloud.now();
     const previousSpot = lastSpot;
     lastSpot=spot;
-    if (previousSpot && previousSpot!==spot && previousSpot.startsWith("fir-")) {
+    if (previousSpot && previousSpot!==spot && /^(fir|iron)-/.test(previousSpot)) {
       cancelInvite(previousSpot).catch(err);
     }
-    position={zone,x,y,spot:["moon-east","museum"].includes(spot)?"":spot,hall};
+    position={zone,x,y,spot,hall};
     if (!connected) return;
     if (timer && !force) return;
     if (timer) clearTimeout(timer);
@@ -2224,53 +2343,77 @@ function createCloud(sdk,profile) {
     return Object.fromEntries(reads);
   }
   function playerEnergy(p) {
-    return Math.min(100,p.st+Math.max(0,Math.floor((cloud.now()-millis(p.energyAt)-800)/TIME.stamina)));
+    return Math.min(p.maxStamina??100,p.st+Math.max(0,Math.floor((cloud.now()-millis(p.energyAt))/(teacher?1000:TIME.stamina))));
   }
   function checkHarvest(p,material) {
-    if (harvestReadyAt(p)>cloud.now()) throw gameError("請等採集冷卻結束。");
+    if (!teacher&&harvestReadyAt(p)>cloud.now()) throw gameError("請等採集冷卻結束。");
     if (playerEnergy(p)<material.cost) throw gameError("體力不足，請休息一下再採集。");
   }
   async function collectCloud(resource) {
     if (me().zone!=="forest" || me().spot!==resource.id) throw gameError("請先到採集點。");
-    if (resource.kind==="moon" && (!bridgeBuilt(world) || me().x<CROSSING.right)) throw gameError("請等小橋完工後，再走到河對岸。");
+    if (resource.kind?.match(/^(moon|iron)$/) && (!bridgeBuilt(world) || me().x<CROSSING.right)) throw gameError("請等小橋完工後，再走到河對岸。");
     const material=MATERIALS[resource.kind], invite=ref("waiting",resource.id);
-    const paired=resource.kind==="fir";
-    const operation=F.doc(col("operations"));
+    const need=teamSize(profile,resource.kind),operation=F.doc(col("operations"));
     const result=await tx(async t=>{
       const data=(await t.get(own)).data();
-      const waiting=paired?(await t.get(invite)).data():null;
+      const waiting=need>1?(await t.get(invite)).data():null;
+      if(data.pendingRest)throw gameError("正在結算休息，請稍後再採集。");
       checkHarvest(data,material);
-      const owner=waiting?.uid;
-      const activeInvite=waiting && millis(waiting.at)+TIME.partner>cloud.now();
-      if (paired && !activeInvite) {
+      const ids=waiting&&millis(waiting.at)+TIME.partner>cloud.now()?[waiting.uid,...(waiting.second?[waiting.second]:[])]:[];
+      if(ids.includes(uid))return "已在等候中。";
+      if(ids.length+1<need){
         const st=playerEnergy(data);
-        if (st>data.st) t.update(own,{st,energyAt:stamp()});
-        t.set(invite,{uid,at:stamp()});
-        return "已送出合作邀請，尚未取得樅木。請留在採集點等另一位玩家加入。";
+        if(st>data.st)t.update(own,{st,energyAt:stamp()});
+        t.set(invite,ids.length?{...waiting,second:uid}:{uid,at:stamp()});
+        return "已加入，請留在原地等候。";
       }
-      if (paired && owner===uid) return "正在等待另一位玩家，這次採集尚未發放樅木。";
-      if (paired) {
-        const other=world.actors[owner];
-        if (other?.spot!==resource.id || other.zone!=="forest" || cloud.now()-other.lastSeen>=TIME.online) {
-          throw gameError("先前的夥伴已離開，請等邀請結束後再試。");
-        }
+      for(const id of ids){
+        const p=world.actors[id];
+        if(p?.spot!==resource.id||p.zone!=="forest"||cloud.now()-p.lastSeen>=TIME.online)
+          throw gameError("夥伴已離開或位置尚未同步，請稍後重試。");
       }
-      const slot=material.slot;
-      const common={energyAt:stamp(),harvestAt:stamp(),cd:material.cooldown/1000,last:operation.id};
-      t.update(own,{...common,[slot]:(data[slot]??0)+1,st:playerEnergy(data)-material.cost});
-      t.set(operation,{type:"harvest",uid,wood:resource.kind,node:resource.id,partner:paired?owner:"",at:stamp()});
-      if (paired) {
-        t.update(ref("players",owner),{...common,f:F.increment(1),st:F.increment(-material.cost)});
-        t.delete(invite);
-      }
-      return paired?"合作採集完成！兩人各獲得 1 份樅木。":material.name+" × 1 已放入背包。";
+      const common={energyAt:stamp(),harvestAt:stamp(),cd:teacher?0:material.cooldown/1000,last:operation.id};
+      t.update(own,{...common,[material.slot]:F.increment(1),st:playerEnergy(data)-material.cost});
+      t.set(operation,{type:"harvest",uid,wood:resource.kind,node:resource.id,partner:ids[0]??"",second:ids[1]??"",at:stamp()});
+      for(const id of ids)t.update(ref("players",id),{...common,[material.slot]:F.increment(1),st:F.increment(-material.cost)});
+      if(ids.length)t.delete(invite);
+      return (ids.length?"合作完成，每人獲得":"已採得")+material.name+" × 1。";
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     });
     return result;
   }
   async function cancelInvite(resource) {
     const invite=ref("waiting",typeof resource==="string"?resource:resource.id);
     return tx(async t=>{
-      if ((await t.get(invite)).data()?.uid!==uid) return;
+      const w=(await t.get(invite)).data();if(w?.uid!==uid&&w?.second!==uid)return;
       t.delete(invite);
       return "已取消合作邀請。";
     });
@@ -2290,9 +2433,10 @@ function createCloud(sdk,profile) {
     const batch=F.writeBatch(db);
     batch.update(own,{[slot]:F.increment(-n),points:F.increment(earned-spending),last:operation.id});
     batch.update(stock,{[slot]:F.increment(n),last:operation.id});
-    batch.set(operation,{type:"deposit",uid,wood,n,message:trimmed,at:stamp()});
+    batch.set(operation,{type:"deposit",uid,wood,n,message:"",submitted:!!trimmed,at:stamp()});
+    if(trimmed)batch.set(F.doc(reviews,operation.id),{uid,kind:"message",body:trimmed,status:"pending",at:stamp()});
     await batch.commit();
-    return `已投入${material.name} × ${n}，獲得 ${earned} 分。${spending?" 已扣 300 分刊登留言。":""}`;
+    return `已投入${material.name} × ${n}，獲得 ${earned} 分。${spending?" 已預扣 300 分，等待老師審核。":""}`;
   }
   async function greetCloud(to) {
     if (!nearby(world,me(),cloud.now(),false).some(other=>other.id===to)) throw gameError("這位夥伴已經離開。");
@@ -2702,7 +2846,8 @@ function planCare(command,uid,now,hand,round,stamp) {
       round:{...round,stage,attempts,changed:stamp},message:yes?"已確認猜對，等待對方進行關心。":"已回覆這次沒猜對。"};
   }
   if(type==="finish"&&round.guesser===uid&&round.stage==="matched"&&hand.phase==="matched"&&hand.winner===uid){
-    return {hand:{...hand,phase:"done",changed:stamp},round:{...round,stage:"done",changed:stamp},message:"關心成功。"};
+    if(!command.body?.trim()||command.body.trim().length>200)throw gameError("請寫下 1 到 200 字的關心經過。");
+    return {hand:{...hand,phase:"done",changed:stamp},round:{...round,stage:"done",changed:stamp},message:"已送交老師，核准後體力上限 +1。"};
   }
   throw gameError("這一步已完成，或這次關心已結束。");
 }
@@ -2715,6 +2860,7 @@ function applyCare(command) {
     const result=planCare(action,actor.id,at,hands[handId],rounds[roundId],at);
     if(result.hand)hands[handId]=result.hand;
     if(result.round)rounds[roundId]=result.round;
+    if(type==="finish")(state.reviews??={})[roundId]={uid,kind:"care",body:command.body.trim(),status:"pending",at};
     return result.message;
   },true,cloud=>cloud.applyCare(action));
 }
@@ -2805,6 +2951,10 @@ function refreshCare() {
         (round.stage==="guess"&&round.count>0&&hand?.phase==="open"&&hand.day===day)));
   }).length;
   text("careButton",actionable?"需要關心（"+actionable+" 待處理）":activeHands.length?"需要關心（"+activeHands.length+" 人舉手）":"需要關心");
+  const matched=Object.entries(rounds).find(([,r])=>r.guesser===actor.id&&r.stage==="matched"&&hands[r.hand]?.phase==="matched");
+  if(matched&&session.carePrompt!==matched[0]){
+    session.carePrompt=matched[0];toast("請你去問問看他怎麼了");
+  }
   if(!dialog.open)return;
   const view=dialog.dataset.view||"public";
   const history=view==="history";
@@ -2837,9 +2987,9 @@ function refreshCare() {
       const section=node("section","","classBlock");
       section.append(node("h3",staff?"所有舉手紀錄":"我的舉手紀錄"));
       for(const hand of historyHands){
-        const status=hand.phase==="done"?"關心成功":hand.phase==="matched"?"猜對，等待關心":hand.day===day?"等待關心":"已結束";
+        const status=hand.phase==="done"?"已回報關心":hand.phase==="matched"?"猜對，等待關心":hand.day===day?"等待關心":"已結束";
         section.append(node("p",careName(hand.owner)+"｜"+careTime(hand.at)+" 舉手｜"+status+(hand.winner?"｜關心者："+careName(hand.winner):"")));
-        if(hand.phase!=="open")section.append(node("p",(hand.phase==="done"?"完成關心":"猜中時間")+"｜"+careTime(hand.changed),"muted"));
+        if(hand.phase!=="open")section.append(node("p",(hand.phase==="done"?"回報關心":"猜中時間")+"｜"+careTime(hand.changed),"muted"));
       }
       if(!historyHands.length)section.append(node("p","還沒有舉手紀錄。","muted"));
       const logs=node("section","","classBlock");
@@ -2883,7 +3033,7 @@ function renderCareRound(id,round,hand,interactive,drafts) {
   const uid=me().id;
   const handEnded=!hand||(hand.phase==="open"&&hand.day!==careDay(gameNow()))||
     (hand.phase!=="open"&&hand.winner!==round.guesser);
-  const status={guess:"等候猜測",reply:"等候舉手者回覆",matched:"已猜對，等候關心",missed:"三次都沒猜對",done:"關心成功"};
+  const status={guess:"等候猜測",reply:"等候舉手者回覆",matched:"已猜對，等候關心",missed:"三次都沒猜對",done:"已回報關心"};
   card.append(node("h4",careName(round.guesser)+" → "+careName(round.owner)),
     node("p",careTime(round.at)+" 開始猜測｜"+(handEnded&&["guess","reply"].includes(round.stage)?"已結束":status[round.stage]),"muted"));
   for(const [number,attempt] of Object.entries(round.attempts)){
@@ -2910,8 +3060,14 @@ function renderCareRound(id,round,hand,interactive,drafts) {
       button("否，沒猜對",()=>applyCare({...command,type:"reply",yes:false}),"quiet"));
     card.append(row);
   }
-  if(round.stage==="matched"&&round.guesser===uid)
-    card.append(button("進行關心",()=>applyCare({...command,type:"finish"}),"primary"));
+  if(round.stage==="matched"&&round.guesser===uid){
+    const field=node("input");field.maxLength=200;field.dataset.round=id;field.value=drafts.get(id)??"";
+    field.placeholder="我怎麼關心他？請簡述，不寫對方的隱私";
+    card.append(node("h4","請你去問問看他怎麼了"),node("p","請先當面關心對方，再寫下你做了什麼。老師核准後，體力上限 +1。"),field,
+      button("送交老師審核",()=>{if(!field.value.trim()){field.focus();field.reportValidity();return;}applyCare({...command,type:"finish",body:field.value});},"primary"));
+    field.required=true;
+  }
+
   return card;
 }
 EL("careButton").onclick=()=>showCare();
@@ -2947,24 +3103,26 @@ EL("privateCareForm").onsubmit=async event=>{
 
 const CABINS=["cabin-a","cabin-b","cabin-c"];
 const SHOP_COST={bamboo:1000,fir:200,moon:1000};
+const MARKET_COST={bamboo:600,fir:600,moon:600,iron:600};
 const isGathering=state=>state.call?.active===true;
 const funded=(stock,cost)=>Object.entries(cost).every(([key,n])=>stock[key]>=n);
-const ownCabin=(state,uid)=>CABINS.find(id=>state.cabins[id]?.members.includes(uid));
-function settleLocalStay(state,room,now){
-  if(!room.started)return;
-  for(const uid of room.members){
-    const actor=state.actors[uid];
-    actor.stamina=Math.min(100,actor.stamina+Math.max(0,Math.floor((now-Math.max(room.started,actor.energyAt))/1000)));
-    actor.energyAt=now;
-  }
-}
+const ownCabin=(state,uid)=>CABINS.find(id=>state.cabins[id]?.members.includes(uid)&&(!state.cabins[id].expires||state.cabins[id].expires>gameNow()));
+
+
+
+
+
+
+
+
 function forceAssembly(){
   const actor=me();
-  if(!actor||!isGathering(world))return;
+  if(!actor||!locked(world))return;
   const cabin=ownCabin(world,actor.id);
   if(cabin&&!inFlight)changeCabin(cabin,true);
-  if(actor.acknowledged===world.call.id&&actor.hall)return;
   walk=null;
+  if(actor.acknowledged===world.call.id&&actor.hall&&actor.zone==="plaza"&&actionPanel==="hall"&&(EL("locationDialog").open||EL("classDialog").open))return;
+  EL("reviewDialog").close();
   closeLocation();
   enterHall(world,actor);
   actor.lastSeen=gameNow();
@@ -2972,42 +3130,55 @@ function forceAssembly(){
   actionPanel="hall";
   text("dialogTitle","集會所");
   renderHall(actor);
-  if(!EL("classDialog").open&&!EL("careDialog").open)EL("locationDialog").showModal();
+  EL("careDialog").close();
+  if(!EL("classDialog").open&&!EL("locationDialog").open)EL("locationDialog").showModal();
 }
 function changeCabin(id,leave=false){
   return act((state,actor,now)=>{
-    const room=state.cabins[id]??={members:[],started:0};
+    if(state.cabins[id]?.expires<=now||state.cabins[id]?.started)delete state.cabins[id];
+    const room=state.cabins[id]??={members:[],expires:now+120000};
     if(leave){
       if(!room.members.includes(actor.id))return;
-      if(room.started){settleLocalStay(state,room,now);state.cabins[id]={members:[],started:0};}
-      else room.members=room.members.filter(uid=>uid!==actor.id);
+      room.members=room.members.filter(uid=>uid!==actor.id);
+
       return "已退出民宿。";
     }
-    if(isGathering(state)||actor.zone!=="lodging"||ownCabin(state,actor.id)||room.members.length>=4)
+    if(locked(state,actor)||actor.restUntil>now||actor.zone!=="lodging"||ownCabin(state,actor.id)||room.members.length>=4)
       throw gameError("目前無法加入這間民宿。");
     room.members.push(actor.id);
-    if(room.members.length===4){room.started=now;return "四人到齊，開始休息。";}
+    if(room.members.length===4){
+      for(const uid of room.members){
+        const p=state.actors[uid];refill(p,now);
+        p.stamina=Math.min(cap(p),p.stamina+50);p.restUntil=now+10000;p.energyAt=now;
+      }
+      delete state.cabins[id];return "四人到齊，每人恢復 50 點，最多補到上限。";
+    }
     return "已加入等候。";
   },true,cloud=>cloud.changeCabin(id,leave),leave);
 }
 function renderCabin(id){
-  const room=world.cabins[id], members=room?.members??[], actor=me(), own=ownCabin(world,actor.id);
-  const active=members.length===4;
-  const status=active?"四人入住中，每秒回復 1 點體力。任何人退出，全組結束。":`等候入住 ${members.length}／4 人`;
-  paintList("dialogContent",JSON.stringify([id,members,own,isGathering(world)]),()=>{
-    const control=button(own===id?"退出民宿":"加入入住等候",()=>changeCabin(id,own===id),"primary");
-    control.disabled=own!==id&&(active||!!own||isGathering(world));
+  const room=world.cabins[id], actor=me(), own=ownCabin(world,actor.id),now=gameNow();
+  const members=room?.expires>now?room.members:[],cd=Math.max(0,Math.ceil(((actor.restUntil??0)-now)/1000));
+  const status=cd?"休息冷卻中 · "+cd+" 秒":"等候 "+members.length+"／4 人 · 到齊各補 50 點，最多補到上限。"+(members.length?" 等候剩 "+duration(room.expires-now):"");
+  paintList("dialogContent",JSON.stringify([id,members,own,status,locked(world)]),()=>{
+    const control=button(own===id?"退出等候":"加入等候",()=>changeCabin(id,own===id),"primary");
+    control.disabled=own!==id&&(cd>0||!!own||locked(world));
+
+
+
+
+
     return [node("p",status),node("p",members.map(uid=>world.actors[uid]?.name??cloudName(uid)).join("、"),"muted"),control];
   });
 }
 function buildProject(key){
   return act((state,actor)=>{
-    const cost=key==="bridge"?BRIDGE_COST:SHOP_COST;
-    if(actor.role!=="teacher"||state.construction[key]||key==="shop"&&!state.construction.bridge||!funded(state.warehouse.stock,cost))
+    const cost=key==="bridge"?BRIDGE_COST:key==="market"?MARKET_COST:SHOP_COST;
+    if(actor.role!=="teacher"||state.construction[key]||(key==="market"&&!state.construction.shop)||key==="shop"&&!state.construction.bridge||!funded(state.warehouse.stock,cost))
       throw gameError("工程尚未達標，或已完工。");
     for(const [name,n] of Object.entries(cost))state.warehouse.stock[name]-=n;
     state.construction[key]=true;
-    return key==="bridge"?"小橋已完工。":"商店裝潢已完成。";
+    return key==="bridge"?"小橋已完工。":key==="market"?"市場裝修完成。":"商店裝潢已完成。";
   },true,cloud=>cloud.buildProject(key));
 }
 function renderProjects(){
@@ -3023,6 +3194,13 @@ function renderProjects(){
     if(actor.role==="teacher"&&!world.construction.shop){
       const b=button("完成商店裝潢",()=>buildProject("shop"),"primary");
       b.disabled=!funded(stock,SHOP_COST);lines.push(b);
+    }
+  }
+  if(world.construction.shop){
+    lines.push(node("p",world.construction.market?"市場已裝修完成。":"市場裝修｜"+Object.keys(MARKET_COST).map(k=>MATERIALS[k].name+" "+Math.min(600,stock[k])+"／600").join("、")));
+    if(actor.role==="teacher"&&!world.construction.market){
+      const b=button("完成市場裝修",()=>buildProject("market"),"primary");
+      b.disabled=!funded(stock,MARKET_COST);lines.push(b);
     }
   }
   return lines;
@@ -3060,10 +3238,39 @@ async function departCabinIfNeeded(destination){
   if(!session||!me())return false;
   const current=ownCabin(world,me().id);
   if(current&&current!==destination){
-    await session.cloud?.claimRest(gameNow(),true);
+
     return changeCabin(current,true);
   }
   return true;
+}
+function decideReview(id,ok){
+  return act((s,a)=>{
+    const v=s.reviews[id];
+    if(a.role!=="teacher"||v?.status!=="pending")throw gameError("無法重複審核。");
+    const p=s.actors[v.uid];
+    if(v.kind==="message"){
+      if(ok)s.warehouse.contributions.find(e=>e.id===id).message=v.body;
+      else p.donationPoints+=300;
+    }else if(ok)p.maxStamina=cap(p)+1;
+    v.status=ok?"approved":"rejected";return "已完成審核。";
+  },true,c=>c.review(id,ok));
+}
+EL("reviewsButton").onclick=()=>{EL("reviewDialog").showModal();refreshReviews();};
+function refreshReviews(){
+  const a=me(),staff=a.role==="teacher";
+  const items=Object.entries(world.reviews??{}).filter(([,v])=>staff||v.uid===a.id)
+    .sort(([,x],[,y])=>Number(y.status==="pending")-Number(x.status==="pending")||(millis(y.at)||y.at)-(millis(x.at)||x.at));
+  const count=items.filter(([,v])=>v.status==="pending").length;
+  text("reviewsButton",(staff?"教師審核":"我的申請")+(count?" ("+count+")":""));
+  if(!EL("reviewDialog").open)return;
+  paintList("reviewList",JSON.stringify([a.id,items]),()=>items.length?items.map(([id,v])=>{
+    const box=node("article","","classBlock"),care=v.kind==="care";
+    box.append(node("h3",(world.actors[v.uid]?.name??cloudName(v.uid))+" · "+(care?"關心回報":"木倉留言")),
+      node("small",TAIPEI.format(millis(v.at)||v.at)+" · "+({pending:"待審核",approved:care?"已核准，體力上限 +1":"已公開",rejected:care?"未通過":"已退回 300 分"})[v.status]),
+      node("p",v.body,"reviewBody"));
+    if(staff&&v.status==="pending")box.append(button(care?"確認關心成功 +1":"核准公開",()=>decideReview(id,true),"primary"),button("退回",()=>decideReview(id,false),"quiet"));
+    return box;
+  }):[node("p","目前沒有申請。")]);
 }
 EL("cover").getContext("2d").drawImage(scenery("forest"),405,315,VIEW.width,VIEW.height,0,0,VIEW.width,VIEW.height);
 </script>
